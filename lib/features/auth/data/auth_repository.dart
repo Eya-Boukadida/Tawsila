@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_exception.dart';
@@ -13,7 +16,38 @@ class AuthRepository {
 
   static const _timeout = Duration(seconds: 20);
 
-  Stream<User?> authStateChanges() => _auth.authStateChanges();
+  /// Codes indiquant que le compte en cache n'existe plus / n'est plus valide.
+  static const _staleSessionCodes = {
+    'user-not-found',
+    'user-token-expired',
+    'invalid-user-token',
+    'user-disabled',
+  };
+
+  /// Flux d'état d'authentification. À la première session détectée, on
+  /// vérifie auprès du serveur que le compte existe encore ; sinon on
+  /// déconnecte (évite une session fantôme : PERMISSION_DENIED partout).
+  Stream<User?> authStateChanges() async* {
+    var checked = false;
+    await for (final user in _auth.authStateChanges()) {
+      if (user != null && !checked) {
+        checked = true;
+        try {
+          await user.reload().timeout(const Duration(seconds: 8));
+        } on FirebaseAuthException catch (e) {
+          if (_staleSessionCodes.contains(e.code)) {
+            debugPrint('AUTH: session obsolète (${e.code}) → déconnexion');
+            await _auth.signOut(); // émet null à l'itération suivante
+            continue;
+          }
+        } catch (_) {
+          // Réseau indisponible : on garde la session, elle sera revérifiée
+          // plus tard.
+        }
+      }
+      yield user;
+    }
+  }
 
   User? get currentUser => _auth.currentUser;
 
@@ -31,8 +65,11 @@ class AuthRepository {
     ),
   );
 
-  Future<void> sendPasswordReset(String email) =>
-      _guard(() => _auth.sendPasswordResetEmail(email: email.trim()));
+  Future<void> sendPasswordReset(String email) => _guard(() async {
+    await _auth.setLanguageCode('fr');
+    await _auth.sendPasswordResetEmail(email: email.trim());
+    return null;
+  });
 
   Future<void> signOut() => _auth.signOut();
 
@@ -47,7 +84,9 @@ class AuthRepository {
   Future<void> _guard(Future<Object?> Function() action) async {
     try {
       await action().timeout(_timeout);
-    } catch (e) {
+    } catch (e, st) {
+      // Diagnostic : affiche le vrai code d'erreur (visible dans `flutter run`).
+      debugPrint('AUTH ERROR: $e\n$st');
       throw AppException.from(e);
     }
   }

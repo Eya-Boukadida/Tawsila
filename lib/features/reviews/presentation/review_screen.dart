@@ -10,7 +10,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../profile/data/profile_repository.dart';
 import '../data/review_repository.dart';
 
-/// Écran 12 (optionnel) — Avis après un trajet admissible (F-25, RG-13).
+/// Écran 15 — Avis et évaluations après un trajet admissible (F-25, RG-13).
 class ReviewScreen extends ConsumerStatefulWidget {
   const ReviewScreen({
     super.key,
@@ -29,16 +29,39 @@ class ReviewScreen extends ConsumerStatefulWidget {
 
 class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   final _comment = TextEditingController();
+  final Set<String> _selectedTags = <String>{};
   int _rating = 0;
   bool _loading = false;
   String? _error;
 
-  static const _labels = ['', 'Décevant', 'Moyen', 'Bien', 'Très bien', 'Excellent'];
+  static const _labels = [
+    '',
+    'Décevant',
+    'Moyen',
+    'Bien',
+    'Très bien',
+    'Excellent',
+  ];
+
+  static const _quickTags = [
+    'Ponctuel',
+    'Conduite sûre',
+    'Voiture propre',
+    'Sympathique',
+    'Bonne communication',
+  ];
 
   @override
   void dispose() {
     _comment.dispose();
     super.dispose();
+  }
+
+  String _composedComment() {
+    final free = _comment.text.trim();
+    if (_selectedTags.isEmpty) return free;
+    final tagPrefix = _selectedTags.join(' · ');
+    return free.isEmpty ? tagPrefix : '$tagPrefix — $free';
   }
 
   Future<void> _submit() async {
@@ -61,7 +84,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
             authorName: me.publicName,
             targetUserId: widget.targetUserId,
             rating: _rating,
-            comment: _comment.text,
+            comment: _composedComment(),
           );
       if (!mounted) return;
       AppFeedback.success(context, 'Merci pour votre avis !');
@@ -90,43 +113,84 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
-          Center(child: InitialsAvatar(name: widget.targetName, size: 76)),
-          const SizedBox(height: 12),
-          Text(
-            'Comment s’est passé votre trajet avec ${widget.targetName} ?',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 1; i <= 5; i++)
-                IconButton(
-                  iconSize: 42,
-                  tooltip: '$i étoile${i > 1 ? 's' : ''}',
-                  onPressed: () => setState(() {
-                    _rating = i;
-                    _error = null;
-                  }),
-                  icon: Icon(
-                    i <= _rating ? Icons.star_rounded : Icons.star_outline_rounded,
-                    color: AppColors.warning,
+          SectionCard(
+            child: Column(
+              children: [
+                InitialsAvatar(name: widget.targetName, size: 76),
+                const SizedBox(height: 12),
+                Text(
+                  'Comment s’est passé votre trajet avec ${widget.targetName} ?',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 1; i <= 5; i++)
+                      IconButton(
+                        iconSize: 42,
+                        tooltip: '$i étoile${i > 1 ? 's' : ''}',
+                        onPressed: () => setState(() {
+                          _rating = i;
+                          _error = null;
+                        }),
+                        icon: Icon(
+                          i <= _rating
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          color: AppColors.warning,
+                        ),
+                      ),
+                  ],
+                ),
+                if (_rating > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryTintOf(context),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      _labels[_rating],
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const SectionTitle('Points forts (facultatif)'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final tag in _quickTags)
+                FilterChip(
+                  label: Text(tag),
+                  selected: _selectedTags.contains(tag),
+                  onSelected: (selected) => setState(() {
+                    if (selected) {
+                      _selectedTags.add(tag);
+                    } else {
+                      _selectedTags.remove(tag);
+                    }
+                  }),
                 ),
             ],
           ),
-          Text(
-            _labels[_rating],
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           TextField(
             controller: _comment,
             minLines: 3,
             maxLines: 6,
-            maxLength: 500,
+            maxLength: 420,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
               labelText: 'Commentaire (facultatif)',

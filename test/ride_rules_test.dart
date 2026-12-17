@@ -116,8 +116,8 @@ void main() {
 
   group('Formatage', () {
     test('montants en TND', () {
-      expect(Fmt.tnd(15), '15 TND');
-      expect(Fmt.tnd(12.5), '12,5 TND');
+      expect(Fmt.tnd(15), '15,00 TND');
+      expect(Fmt.tnd(12.5), '12,50 TND');
     });
 
     test('téléphone', () {

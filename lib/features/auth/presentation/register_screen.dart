@@ -12,8 +12,7 @@ import '../../../core/widgets/state_views.dart';
 import '../data/auth_repository.dart';
 import 'widgets/auth_scaffold.dart';
 
-/// Écran 2 — Inscription (F-01, F-02, T-01). Le profil (prénom, nom, ville,
-/// téléphone) est complété à l'étape suivante.
+/// Écran 4 — Inscription (F-01, F-02, T-01). Le profil est complété à l'étape suivante.
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -26,6 +25,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
+  late final TapGestureRecognizer _termsRecognizer = TapGestureRecognizer()
+    ..onTap = () => context.push(Routes.about);
   bool _obscure = true;
   bool _accepted = false;
   bool _loading = false;
@@ -33,10 +34,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   void dispose() {
+    _termsRecognizer.dispose();
     _email.dispose();
     _password.dispose();
     _confirm.dispose();
     super.dispose();
+  }
+
+  int _passwordScore(String value) {
+    if (value.isEmpty) return 0;
+    var score = 0;
+    if (value.length >= 8) score++;
+    if (RegExp(r'[A-Za-z]').hasMatch(value)) score++;
+    if (RegExp(r'\d').hasMatch(value)) score++;
+    if (value.length >= 12 || RegExp(r'[^A-Za-z0-9]').hasMatch(value)) {
+      score++;
+    }
+    return score;
   }
 
   Future<void> _submit() async {
@@ -67,6 +81,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final score = _passwordScore(_password.text);
+    final strengthLabel = switch (score) {
+      0 => '',
+      1 => 'Faible',
+      2 => 'Moyen',
+      3 => 'Bon',
+      _ => 'Solide',
+    };
+    final strengthColor = switch (score) {
+      <= 1 => AppColors.danger,
+      2 => AppColors.warning,
+      _ => AppColors.success,
+    };
+
     return AuthScaffold(
       title: 'Créer un compte',
       subtitle: 'Un seul compte pour voyager comme passager ou conducteur.',
@@ -97,6 +125,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 obscureText: _obscure,
                 autofillHints: const [AutofillHints.newPassword],
                 textInputAction: TextInputAction.next,
+                onChanged: (_) => setState(() {}),
                 validator: Validators.password,
                 decoration: InputDecoration(
                   labelText: 'Mot de passe',
@@ -113,6 +142,34 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                 ),
               ),
+              if (score > 0) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (var i = 1; i <= 4; i++)
+                      Expanded(
+                        child: Container(
+                          height: 4,
+                          margin: EdgeInsets.only(right: i < 4 ? 4 : 8),
+                          decoration: BoxDecoration(
+                            color: i <= score
+                                ? strengthColor
+                                : AppColors.borderOf(context),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    Text(
+                      strengthLabel,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: strengthColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 14),
               TextFormField(
                 controller: _confirm,
@@ -148,8 +205,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600,
                               ),
-                              recognizer: TapGestureRecognizer()
-                                ..onTap = () => context.push(Routes.about),
+                              recognizer: _termsRecognizer,
                             ),
                             const TextSpan(text: '.'),
                           ],
@@ -165,7 +221,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 loading: _loading,
                 onPressed: _submit,
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

@@ -78,7 +78,7 @@ class Validators {
     return null;
   }
 
-  /// Contribution en TND : nombre positif ou nul, 3 décimales max (millimes).
+  /// Contribution en TND : nombre positif ou nul, 2 décimales max.
   static String? price(String? value) {
     final raw = (value ?? '').trim().replaceAll(',', '.');
     if (raw.isEmpty) return 'Indiquez la contribution en TND.';
@@ -86,8 +86,8 @@ class Validators {
     if (n == null) return 'Montant invalide.';
     if (n < 0) return 'Le montant ne peut pas être négatif.';
     if (n > 500) return 'Montant trop élevé (500 TND max).';
-    if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(raw)) {
-      return '3 décimales maximum.';
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(raw)) {
+      return '2 décimales maximum après la virgule (ex. 12,50).';
     }
     return null;
   }

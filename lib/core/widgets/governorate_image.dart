@@ -55,7 +55,20 @@ class GovernorateImage extends StatelessWidget {
               switchInCurve: Curves.easeOut,
               child: child,
             ),
-            if (showLabel && gov != null)
+            if (showLabel && gov != null) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.22),
+                      Colors.black.withValues(alpha: 0.72),
+                    ],
+                  ),
+                ),
+              ),
               Positioned(
                 left: 12,
                 right: 12,
@@ -82,7 +95,7 @@ class GovernorateImage extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           shadows: [
                             Shadow(blurRadius: 8, color: Colors.black54),
                           ],
@@ -91,6 +104,7 @@ class GovernorateImage extends StatelessWidget {
                   ],
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -104,18 +118,18 @@ class _Placeholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [AppColors.primaryLight, AppColors.sand],
+          colors: [AppColors.primaryTintOf(context), AppColors.sandOf(context)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
       ),
-      child: const Center(
+      child: Center(
         child: Icon(
           Icons.landscape_rounded,
           size: 40,
-          color: AppColors.primary,
+          color: AppColors.primaryInkOf(context),
         ),
       ),
     );
@@ -210,18 +224,19 @@ class RouteImages extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.surfaceOf(context),
                 shape: BoxShape.circle,
+                border: Border.all(color: AppColors.borderOf(context)),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.15),
+                    color: Colors.black.withValues(alpha: 0.16),
                     blurRadius: 10,
                   ),
                 ],
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.arrow_forward_rounded,
-                color: AppColors.primary,
+                color: AppColors.primaryInkOf(context),
                 size: 20,
               ),
             ),

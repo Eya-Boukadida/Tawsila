@@ -10,12 +10,16 @@ import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/governorate_image.dart';
+import '../../../core/widgets/photo_widgets.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../admin/presentation/widgets/admin_moderation_dialogs.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../bookings/data/booking_repository.dart';
 import '../../bookings/domain/booking.dart';
+import '../../bookings/presentation/booking_review_sheet.dart';
 import '../../profile/data/profile_repository.dart';
+import '../../profile/data/vehicle_repository.dart';
 import '../../reports/domain/report.dart';
 import '../../reviews/data/review_repository.dart';
 import '../../reviews/domain/review.dart';
@@ -38,16 +42,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
   bool _sending = false;
 
   Future<void> _request(Ride ride) async {
-    final ok = await AppFeedback.confirm(
-      context,
-      title: 'Demander une place ?',
-      message:
-          '${ride.fromCity} → ${ride.toCity}\n'
-          '${Fmt.dateLong(ride.departureAt)} à ${Fmt.time(ride.departureAt)}\n'
-          'Contribution : ${Fmt.tnd(ride.priceTnd)} (à régler directement au '
-          'conducteur).\n\nLe conducteur devra accepter votre demande.',
-      confirmLabel: 'Envoyer la demande',
-    );
+    final ok = await showBookingReviewSheet(context, ride: ride);
     if (!ok || !mounted) return;
     setState(() => _sending = true);
     try {
@@ -92,8 +87,9 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
 
   Widget _content(Ride ride) {
     final uid = ref.watch(currentUidProvider);
+    final isAdmin = ref.watch(isAdminProvider).dataOrNull ?? false;
     final isOwner = uid == ride.driverId;
-    final myBooking = isOwner
+    final myBooking = (isOwner || isAdmin)
         ? null
         : ref.watch(myBookingForRideProvider(ride.id)).dataOrNull;
     final status = ride.displayStatus();
@@ -275,6 +271,7 @@ class _RideDetailsScreenState extends ConsumerState<RideDetailsScreen> {
       bottomNavigationBar: _BottomAction(
         ride: ride,
         isOwner: isOwner,
+        isAdmin: isAdmin,
         booking: myBooking,
         sending: _sending,
         onRequest: () => _request(ride),
@@ -327,18 +324,38 @@ class _DriverCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(publicProfileProvider(ride.driverId)).dataOrNull;
+    final vehicle = ref.watch(vehicleProvider(ride.driverId)).dataOrNull;
     final reviews =
         ref.watch(userReviewsProvider(ride.driverId)).dataOrNull ??
         const <Review>[];
     final summary = RatingSummary.from(reviews);
+    final driverPhoto = (profile?.photoData.isNotEmpty ?? false)
+        ? profile!.photoData
+        : ride.driverPhoto;
+    final vehicleText = (vehicle != null && vehicle.title.isNotEmpty)
+        ? vehicle.summary
+        : [
+            if (ride.vehicleLabel.isNotEmpty) ride.vehicleLabel,
+            if (ride.vehicleColor.isNotEmpty) ride.vehicleColor,
+          ].join(' · ');
+
     return SectionCard(
-      title: 'Conducteur',
+      title: 'Conducteur & véhicule',
+      trailing: TextButton(
+        onPressed: () => context.push(Routes.driverProfile(ride.driverId)),
+        child: const Text('Voir le profil'),
+      ),
+      onTap: () => context.push(Routes.driverProfile(ride.driverId)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              InitialsAvatar(name: ride.driverName, size: 52),
+              InitialsAvatar(
+                name: profile?.displayName ?? ride.driverName,
+                photoData: driverPhoto,
+                size: 54,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -384,19 +401,68 @@ class _DriverCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (vehicleText.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryTintOf(context),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  if (vehicle != null && vehicle.photoData.isNotEmpty) ...[
+                    PhotoImage(
+                      source: vehicle.photoData,
+                      width: 56,
+                      height: 44,
+                      radius: 10,
+                    ),
+                    const SizedBox(width: 10),
+                  ] else ...[
+                    const Icon(
+                      Icons.directions_car_rounded,
+                      color: AppColors.primary,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Véhicule',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        Text(
+                          vehicleText,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.background,
+              color: AppColors.surfaceSubtleOf(context),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.lock_outline_rounded,
                   size: 18,
-                  color: AppColors.textMuted,
+                  color: AppColors.mutedOf(context),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -419,10 +485,11 @@ class _DriverCard extends ConsumerWidget {
   }
 }
 
-class _BottomAction extends StatelessWidget {
+class _BottomAction extends ConsumerWidget {
   const _BottomAction({
     required this.ride,
     required this.isOwner,
+    required this.isAdmin,
     required this.booking,
     required this.sending,
     required this.onRequest,
@@ -430,14 +497,46 @@ class _BottomAction extends StatelessWidget {
 
   final Ride ride;
   final bool isOwner;
+  final bool isAdmin;
   final Booking? booking;
   final bool sending;
   final VoidCallback onRequest;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     Widget child;
-    if (isOwner) {
+    if (isAdmin) {
+      child = ride.status == RideStatus.cancelled
+          ? const InlineMessage(
+              type: InlineMessageType.info,
+              message:
+                  'Mode supervision administrateur · Ce trajet est déjà annulé.',
+            )
+          : Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Supervision admin (réservation désactivée)',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton.tonalIcon(
+                  onPressed: () =>
+                      confirmCancelRideAsAdmin(context, ref, ride: ride),
+                  icon: const Icon(
+                    Icons.cancel_outlined,
+                    size: 18,
+                    color: AppColors.danger,
+                  ),
+                  label: const Text(
+                    'Annuler trajet',
+                    style: TextStyle(color: AppColors.danger),
+                  ),
+                ),
+              ],
+            );
+    } else if (isOwner) {
       child = PrimaryButton(
         label: 'Gérer mon trajet',
         icon: Icons.tune_rounded,
@@ -480,7 +579,8 @@ class _BottomAction extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.surfaceOf(context),
+        border: Border(top: BorderSide(color: AppColors.borderOf(context))),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.06),

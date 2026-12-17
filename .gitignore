@@ -43,4 +43,9 @@ secrets/
 # Emulateurs Firebase
 emu-data/
 
+firebase-export-*/
+.firebaserc
+android/.kotlin/
+.github/modernize/
+
 android/app/google-services.json

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/app_exception.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/async_value_x.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/photo_picker.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/feedback.dart';
@@ -31,6 +33,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   final _phone = TextEditingController();
   PlaceSelection? _place;
   String? _placeError;
+  String _photoData = '';
   bool _loading = false;
   bool _prefilled = false;
   String? _error;
@@ -51,8 +54,25 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _phone.text = p.phone.isEmpty
         ? ''
         : Fmt.phone(p.phone).replaceFirst('+216 ', '');
+    _photoData = p.photoData;
     if (p.governorate.isNotEmpty && p.city.isNotEmpty) {
       _place = PlaceSelection(governorateId: p.governorate, city: p.city);
+    }
+  }
+
+  Future<void> _pickPhoto() async {
+    try {
+      final picked = await PhotoPicker.pickWithSheet(
+        context,
+        hasPhoto: _photoData.isNotEmpty,
+        maxSize: 300,
+        maxBytes: 55000,
+      );
+      if (picked != null && mounted) {
+        setState(() => _photoData = picked);
+      }
+    } catch (e) {
+      if (mounted) AppFeedback.error(context, e);
     }
   }
 
@@ -80,6 +100,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             city: _place!.city!,
             phone: Validators.normalizePhone(_phone.text)!,
             isNew: existing == null,
+            photoData: _photoData,
           );
       if (!mounted) return;
       if (!widget.isOnboarding) {
@@ -136,10 +157,109 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       InlineMessage(message: _error!),
                       const SizedBox(height: 16),
                     ],
+                    Center(
+                      child: Column(
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(56),
+                            onTap: _pickPhoto,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                InitialsAvatar(
+                                  name: '${_first.text} ${_last.text}'.trim(),
+                                  photoData: _photoData,
+                                  size: 88,
+                                ),
+                                Positioned(
+                                  right: -2,
+                                  bottom: -2,
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: AppColors.surfaceOf(context),
+                                        width: 2.5,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.camera_alt_outlined,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: _pickPhoto,
+                            child: Text(
+                              _photoData.isEmpty
+                                  ? 'Ajouter une photo de profil'
+                                  : 'Modifier la photo de profil',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_first.text.trim().isNotEmpty || _place != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryTintOf(context),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          children: [
+                            InitialsAvatar(
+                              name: '${_first.text} ${_last.text}'.trim(),
+                              photoData: _photoData,
+                              size: 40,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Aperçu public',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                  Text(
+                                    [
+                                      UserProfile.publicNameFrom(
+                                        _first.text.trim(),
+                                        _last.text.trim(),
+                                      ),
+                                      if (_place?.label != null) _place!.label,
+                                    ].where((s) => s.isNotEmpty).join(' · '),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     TextFormField(
                       controller: _first,
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
+                      onChanged: (_) => setState(() {}),
                       validator: (v) => Validators.name(v, label: 'votre prénom'),
                       decoration: const InputDecoration(
                         labelText: 'Prénom',
@@ -151,6 +271,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       controller: _last,
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
+                      onChanged: (_) => setState(() {}),
                       validator: (v) => Validators.name(v, label: 'votre nom'),
                       decoration: const InputDecoration(
                         labelText: 'Nom',

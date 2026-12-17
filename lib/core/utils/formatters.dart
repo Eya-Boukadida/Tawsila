@@ -4,10 +4,10 @@ import 'package:intl/intl.dart';
 class Fmt {
   Fmt._();
 
-  static final NumberFormat _tnd = NumberFormat('#,##0.###', 'fr');
+  static final NumberFormat _tnd = NumberFormat('#,##0.00', 'fr');
 
-  /// Ex. `12,5 TND`, `0 TND` (« Gratuit » est volontairement évité : la
-  /// contribution est une participation aux frais).
+  /// Ex. `12,50 TND`, `15,00 TND`, `0,00 TND` (« Gratuit » est volontairement
+  /// évité : la contribution est une participation aux frais).
   static String tnd(num value) => '${_tnd.format(value)} TND';
 
   static String date(DateTime d) => DateFormat('EEE d MMM yyyy', 'fr').format(d);
@@ -24,10 +24,10 @@ class Fmt {
   /// Clé de date utilisée pour la recherche (`yyyy-MM-dd`).
   static String dateKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
-  /// Masque un numéro : `+216 22 *** *56`.
+  /// Masque un numéro : `+216 22 ••• •56`.
   static String maskedPhone(String phone) {
     final digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 4) return '•••';
+    if (digits.length < 8) return '•••';
     return '+216 ${digits.substring(digits.length - 8, digits.length - 6)} ••• •${digits.substring(digits.length - 2)}';
   }
 

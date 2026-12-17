@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
+import '../utils/photo_picker.dart';
 
 /// Bouton principal avec état de chargement intégré (évite les doubles envois).
 class PrimaryButton extends StatelessWidget {
@@ -134,10 +135,10 @@ class InfoRow extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight,
-              borderRadius: BorderRadius.circular(10),
+              color: AppColors.primaryTintOf(context),
+              borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, size: 19, color: AppColors.primary),
+            child: Icon(icon, size: 19, color: AppColors.primaryInkOf(context)),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -150,8 +151,8 @@ class InfoRow extends StatelessWidget {
                   value,
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    fontSize: 14.5,
-                    color: valueColor ?? AppColors.text,
+                    fontSize: 14,
+                    color: valueColor ?? AppColors.textOf(context),
                   ),
                 ),
               ],
@@ -163,24 +164,47 @@ class InfoRow extends StatelessWidget {
   }
 }
 
-/// Avatar à initiales (pas de photo dans le MVP).
+/// Avatar à photo réelle (si renseignée) avec repli sur les initiales.
 class InitialsAvatar extends StatelessWidget {
-  const InitialsAvatar({super.key, required this.name, this.size = 44});
+  const InitialsAvatar({
+    super.key,
+    required this.name,
+    this.size = 44,
+    this.photoData,
+  });
 
   final String name;
   final double size;
+  final String? photoData;
 
   @override
   Widget build(BuildContext context) {
+    final bytes = PhotoPicker.decodeDataUri(photoData);
+    final url = (photoData ?? '').trim();
+    ImageProvider? provider;
+    if (bytes != null) {
+      provider = MemoryImage(bytes);
+    } else if (url.startsWith('http://') || url.startsWith('https://')) {
+      provider = NetworkImage(url);
+    }
+
+    if (provider != null) {
+      return CircleAvatar(
+        radius: size / 2,
+        backgroundColor: AppColors.primaryTintOf(context),
+        backgroundImage: provider,
+      );
+    }
+
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
     final initials = parts.take(2).map((p) => p[0].toUpperCase()).join();
     const palette = [
-      Color(0xFF0E5A8A),
-      Color(0xFFE74C3C),
-      Color(0xFF1E9E6A),
+      Color(0xFF0B5FFF),
+      Color(0xFFFF5A36),
+      Color(0xFF10B981),
       Color(0xFF8E44AD),
-      Color(0xFFE59A1A),
-      Color(0xFF16A085),
+      Color(0xFFF59E0B),
+      Color(0xFF063494),
     ];
     final color = palette[name.hashCode.abs() % palette.length];
     return Container(
@@ -196,7 +220,7 @@ class InitialsAvatar extends StatelessWidget {
         style: TextStyle(
           color: color,
           fontWeight: FontWeight.w700,
-          fontSize: size * 0.38,
+          fontSize: (size * 0.38).clamp(12, size * 0.5).toDouble(),
         ),
       ),
     );
@@ -213,20 +237,20 @@ class TrustNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.all(compact ? 12 : 16),
+      padding: EdgeInsets.all(compact ? 12 : 14),
       decoration: BoxDecoration(
-        color: AppColors.sand,
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.surfaceSubtleOf(context),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
-            Icons.shield_outlined,
-            color: Color(0xFF8A5A1A),
-            size: 22,
+          Icon(
+            Icons.verified_user_outlined,
+            color: AppColors.successTextOf(context),
+            size: 18,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 9),
           Expanded(
             child: Text(
               compact
@@ -238,10 +262,11 @@ class TrustNotice extends StatelessWidget {
                         'absolue : l’identité des membres n’est pas vérifiée '
                         'officiellement. Restez vigilant et signalez tout '
                         'comportement suspect.',
-              style: const TextStyle(
-                color: Color(0xFF6B4513),
-                fontSize: 12.5,
+              style: TextStyle(
+                color: AppColors.mutedOf(context),
+                fontSize: 12,
                 height: 1.45,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),

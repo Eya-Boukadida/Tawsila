@@ -63,17 +63,19 @@ class PlaceField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Material(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
+          color: AppColors.surfaceOf(context),
+          borderRadius: BorderRadius.circular(12),
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
             onTap: () => _open(context),
             child: Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: hasError ? AppColors.danger : AppColors.border,
+                  color: hasError
+                      ? AppColors.dangerTextOf(context)
+                      : AppColors.fieldBorderOf(context),
                   width: 1.2,
                 ),
               ),
@@ -84,10 +86,13 @@ class PlaceField extends StatelessWidget {
                           width: 54,
                           height: 54,
                           decoration: BoxDecoration(
-                            color: AppColors.primaryLight,
+                            color: AppColors.primaryTintOf(context),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(icon, color: AppColors.primary),
+                          child: Icon(
+                            icon,
+                            color: AppColors.primaryInkOf(context),
+                          ),
                         )
                       : GovernorateImage(
                           governorateId: v.governorateId,
@@ -111,10 +116,10 @@ class PlaceField extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            fontSize: 15.5,
+                            fontSize: 15,
                             color: v == null
-                                ? AppColors.textMuted
-                                : AppColors.text,
+                                ? AppColors.mutedOf(context)
+                                : AppColors.textOf(context),
                           ),
                         ),
                         if (v != null)
@@ -129,9 +134,9 @@ class PlaceField extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     Icons.unfold_more_rounded,
-                    color: AppColors.textMuted,
+                    color: AppColors.mutedOf(context),
                   ),
                 ],
               ),
@@ -143,7 +148,10 @@ class PlaceField extends StatelessWidget {
             padding: const EdgeInsets.only(left: 14, top: 6),
             child: Text(
               errorText!,
-              style: const TextStyle(color: AppColors.danger, fontSize: 12),
+              style: TextStyle(
+                color: AppColors.dangerTextOf(context),
+                fontSize: 12,
+              ),
             ),
           ),
       ],
@@ -361,13 +369,19 @@ class _PlacePickerSheetState extends State<_PlacePickerSheet> {
     return ListTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       selected: selected,
-      selectedTileColor: AppColors.primaryLight,
-      leading: Icon(icon, color: AppColors.primary),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
+      selectedTileColor: AppColors.primaryTintOf(context),
+      leading: Icon(icon, color: AppColors.primaryInkOf(context)),
+      title: Text(
+        title,
+        style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+      ),
       subtitle: subtitle == null ? null : Text(subtitle),
-      trailing: selected
-          ? const Icon(Icons.check_rounded, color: AppColors.primary)
-          : const Icon(Icons.chevron_right_rounded),
+      trailing: Icon(
+        selected ? Icons.check_rounded : Icons.chevron_right_rounded,
+        color: selected
+            ? AppColors.primaryInkOf(context)
+            : AppColors.mutedOf(context),
+      ),
       onTap: onTap,
     );
   }

@@ -28,8 +28,7 @@ class ProfileRepository {
     uid,
   ).snapshots().map((s) => s.exists ? PublicProfile.fromDoc(s) : null);
 
-  /// Écrit les deux documents de manière atomique. Opération idempotente :
-  /// la répéter après une coupure réseau ne crée pas de doublon.
+  /// Écrit les deux documents de manière atomique (y compris la photo de profil).
   Future<void> saveProfile({
     required String uid,
     required String email,
@@ -39,6 +38,7 @@ class ProfileRepository {
     required String city,
     required String phone,
     required bool isNew,
+    String? photoData,
   }) async {
     final batch = _db.batch();
     final now = FieldValue.serverTimestamp();
@@ -49,6 +49,7 @@ class ProfileRepository {
       'city': city,
       'phone': phone,
       'email': email,
+      'photoData': ?photoData,
       'updatedAt': now,
       if (isNew) 'createdAt': now,
     }, SetOptions(merge: true));
@@ -58,9 +59,31 @@ class ProfileRepository {
         lastName.trim(),
       ),
       'city': city,
+      'photoData': ?photoData,
       'updatedAt': now,
       if (isNew) 'createdAt': now,
     }, SetOptions(merge: true));
+    try {
+      await batch.commit().timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw AppException.from(e);
+    }
+  }
+
+  /// Met à jour ou supprime (`photoData = ''`) uniquement la photo de profil.
+  Future<void> updatePhoto(String uid, String photoData) async {
+    final batch = _db.batch();
+    final now = FieldValue.serverTimestamp();
+    batch.set(
+      _user(uid),
+      {'photoData': photoData, 'updatedAt': now},
+      SetOptions(merge: true),
+    );
+    batch.set(
+      _public(uid),
+      {'photoData': photoData, 'updatedAt': now},
+      SetOptions(merge: true),
+    );
     try {
       await batch.commit().timeout(const Duration(seconds: 20));
     } catch (e) {

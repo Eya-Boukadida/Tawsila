@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/admin/data/admin_repository.dart';
+import '../../features/admin/presentation/admin_audit_logs_screen.dart';
+import '../../features/admin/presentation/admin_dashboard_screen.dart';
 import '../../features/admin/presentation/admin_reports_screen.dart';
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/presentation/forgot_password_screen.dart';
@@ -9,14 +12,20 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/onboarding_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
+import '../../features/auth/presentation/suspended_screen.dart';
 import '../../features/bookings/presentation/booking_details_screen.dart';
 import '../../features/bookings/presentation/my_bookings_screen.dart';
 import '../../features/departure/presentation/confirm_departure_screen.dart';
 import '../../features/departure/presentation/departure_code_screen.dart';
+import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/data/profile_repository.dart';
 import '../../features/profile/presentation/about_screen.dart';
+import '../../features/profile/presentation/driver_profile_screen.dart';
 import '../../features/profile/presentation/edit_profile_screen.dart';
+import '../../features/profile/presentation/edit_vehicle_screen.dart';
+import '../../features/profile/presentation/help_center_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/profile/presentation/settings_screen.dart';
 import '../../features/reports/domain/report.dart';
 import '../../features/reports/presentation/report_screen.dart';
 import '../../features/reviews/presentation/review_screen.dart';
@@ -27,6 +36,7 @@ import '../../features/rides/presentation/my_rides_screen.dart';
 import '../../features/rides/presentation/publish_ride_screen.dart';
 import '../../features/rides/presentation/ride_details_screen.dart';
 import '../../features/rides/presentation/search_results_screen.dart';
+import '../../features/rides/presentation/search_screen.dart';
 import '../../features/shell/main_shell.dart';
 import 'onboarding_flag.dart';
 
@@ -40,6 +50,7 @@ class Routes {
   static const register = '/register';
   static const forgotPassword = '/forgot-password';
   static const completeProfile = '/complete-profile';
+  static const suspended = '/suspended';
 
   static const home = '/home';
   static const myRides = '/my-rides';
@@ -47,14 +58,22 @@ class Routes {
   static const profile = '/profile';
 
   static const search = '/search';
+  static const searchForm = '/search-form';
   static const publish = '/publish';
+  static const notifications = '/notifications';
   static const editProfile = '/profile/edit';
+  static const editVehicle = '/profile/vehicle';
+  static const settings = '/settings';
+  static const help = '/help';
   static const about = '/about';
+  static const adminDashboard = '/admin';
   static const adminReports = '/admin/reports';
+  static const adminAudit = '/admin/audit';
 
   static String ride(String id) => '/rides/$id';
   static String editRide(String id) => '/rides/$id/edit';
   static String manageRide(String id) => '/my-rides/$id';
+  static String driverProfile(String uid) => '/drivers/$uid';
   static String booking(String id) => '/bookings/$id';
   static String departureCode(String bookingId) => '/bookings/$bookingId/code';
   static String confirmDeparture(String bookingId) => '/confirm/$bookingId';
@@ -92,10 +111,28 @@ const _publicRoutes = {
   Routes.forgotPassword,
 };
 
-/// Notifie go_router quand la session ou le profil change.
+const _adminAllowedPrefixes = {
+  Routes.adminDashboard,
+  Routes.settings,
+  Routes.help,
+  Routes.about,
+};
+
+bool _isAdminAllowedPath(String loc) {
+  if (_adminAllowedPrefixes.contains(loc)) return true;
+  if (loc.startsWith('${Routes.adminDashboard}/')) return true;
+  if (loc.startsWith('/drivers/')) return true;
+  if (loc.startsWith('/rides/') && !loc.endsWith('/edit')) return true;
+  return false;
+}
+
+/// Notifie go_router quand la session, le rôle admin, la suspension ou le
+/// profil change.
 class _RouterRefresh extends ChangeNotifier {
   _RouterRefresh(Ref ref) {
     ref.listen(authStateProvider, (_, _) => notifyListeners());
+    ref.listen(isAdminProvider, (_, _) => notifyListeners());
+    ref.listen(mySuspensionProvider, (_, _) => notifyListeners());
     ref.listen(currentProfileProvider, (_, _) => notifyListeners());
     ref.listen(onboardingSeenProvider, (_, _) => notifyListeners());
   }
@@ -128,7 +165,27 @@ final routerProvider = Provider<GoRouter>((ref) {
         return seen ? Routes.login : Routes.onboarding;
       }
 
-      // 3. Connecté : le profil doit être complet (F-03).
+      // 3. Vérification du rôle administrateur et de l'état de suspension.
+      final adminAsync = ref.read(isAdminProvider);
+      if (adminAsync.isLoading && !adminAsync.hasValue) {
+        return loc == Routes.splash ? null : Routes.splash;
+      }
+      final isAdmin = adminAsync.value ?? false;
+
+      if (isAdmin) {
+        return _isAdminAllowedPath(loc) ? null : Routes.adminDashboard;
+      }
+
+      final suspAsync = ref.read(mySuspensionProvider);
+      if (suspAsync.isLoading && !suspAsync.hasValue) {
+        return loc == Routes.splash ? null : Routes.splash;
+      }
+      final isSuspended = suspAsync.value?.suspended ?? false;
+      if (isSuspended) {
+        return loc == Routes.suspended ? null : Routes.suspended;
+      }
+
+      // 4. Connecté et actif : le profil doit être complet (F-03).
       final profile = ref.read(currentProfileProvider);
       if (profile.isLoading && !profile.hasValue) {
         return loc == Routes.splash ? null : Routes.splash;
@@ -140,6 +197,8 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       if (loc == Routes.splash ||
           loc == Routes.completeProfile ||
+          loc == Routes.suspended ||
+          loc.startsWith(Routes.adminDashboard) ||
           _publicRoutes.contains(loc)) {
         return Routes.home;
       }
@@ -166,6 +225,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.completeProfile,
         builder: (_, _) => const EditProfileScreen(isOnboarding: true),
+      ),
+      GoRoute(
+        path: Routes.suspended,
+        builder: (_, _) => const SuspendedScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => MainShell(shell: shell),
@@ -275,13 +338,46 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: Routes.searchForm,
+        builder: (_, _) => const SearchScreen(),
+      ),
+      GoRoute(
+        path: Routes.notifications,
+        builder: (_, _) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/drivers/:uid',
+        builder: (_, state) =>
+            DriverProfileScreen(driverId: state.pathParameters['uid']!),
+      ),
+      GoRoute(
         path: Routes.editProfile,
         builder: (_, _) => const EditProfileScreen(),
       ),
+      GoRoute(
+        path: Routes.editVehicle,
+        builder: (_, _) => const EditVehicleScreen(),
+      ),
+      GoRoute(
+        path: Routes.settings,
+        builder: (_, _) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: Routes.help,
+        builder: (_, _) => const HelpCenterScreen(),
+      ),
       GoRoute(path: Routes.about, builder: (_, _) => const AboutScreen()),
+      GoRoute(
+        path: Routes.adminDashboard,
+        builder: (_, _) => const AdminDashboardScreen(),
+      ),
       GoRoute(
         path: Routes.adminReports,
         builder: (_, _) => const AdminReportsScreen(),
+      ),
+      GoRoute(
+        path: Routes.adminAudit,
+        builder: (_, _) => const AdminAuditLogsScreen(),
       ),
     ],
     errorBuilder: (_, state) => _NotFoundScreen(path: state.uri.toString()),

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tawsila/core/utils/otp_crypto.dart';
 import 'package:tawsila/core/utils/validators.dart';
 
 void main() {
@@ -52,9 +53,9 @@ void main() {
       expect(Validators.price(''), isNotNull);
       expect(Validators.price('-5'), isNotNull);
       expect(Validators.price('abc'), isNotNull);
-      expect(Validators.price('12.3456'), isNotNull);
+      expect(Validators.price('12.345'), isNotNull);
       expect(Validators.price('0'), isNull);
-      expect(Validators.price('12,500'), isNull);
+      expect(Validators.price('12,50'), isNull);
       expect(Validators.parsePrice('12,5'), 12.5);
     });
 
@@ -62,6 +63,19 @@ void main() {
       expect(Validators.departureCode(''), isNotNull);
       expect(Validators.departureCode('ABC'), isNotNull);
       expect(Validators.departureCode('abc234'), isNull);
+    });
+
+    test('crypto OTP SHA-256 locale (Spark)', () {
+      expect(
+        OtpCrypto.sha256Hex('abc'),
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+      final code = OtpCrypto.generateCode();
+      expect(code.length, 6);
+      final salt = OtpCrypto.newSalt();
+      final hash = OtpCrypto.hashOtp(code, salt);
+      expect(OtpCrypto.verify(code.toLowerCase(), salt, hash), isTrue);
+      expect(OtpCrypto.verify('WRONG1', salt, hash), isFalse);
     });
   });
 }

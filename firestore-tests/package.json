@@ -2,8 +2,8 @@
   "name": "tawsila-firestore-rules-tests",
   "private": true,
   "scripts": {
-    "test": "node --test rules.test.js",
-    "test:emulator": "firebase emulators:exec --only firestore --project demo-tawsila \"node --test rules.test.js\""
+    "test": "node --test --test-concurrency=1 rules.test.js publish_ride.test.js booking_flow.test.js",
+    "test:emulator": "firebase emulators:exec --only firestore --project demo-tawsila \"node --test --test-concurrency=1 rules.test.js publish_ride.test.js booking_flow.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.0",

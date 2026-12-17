@@ -12,7 +12,7 @@ import '../../../core/widgets/status_chip.dart';
 import '../data/booking_repository.dart';
 import '../domain/booking.dart';
 
-/// Écran 8 — Mes réservations : demandes envoyées, états et annulation.
+/// Écrans 13 & 14 — Mes réservations (en cours + historique des trajets).
 class MyBookingsScreen extends ConsumerWidget {
   const MyBookingsScreen({super.key});
 
@@ -32,7 +32,7 @@ class MyBookingsScreen extends ConsumerWidget {
           ),
         ),
         body: bookings.when(
-          loading: () => const LoadingView(),
+          loading: () => const RideListSkeleton(message: 'Chargement…'),
           error: (e, _) => ErrorView(
             error: e,
             onRetry: () => ref.invalidate(myBookingsProvider),
@@ -48,6 +48,7 @@ class MyBookingsScreen extends ConsumerWidget {
                   bookings: current,
                   empty: EmptyView(
                     icon: Icons.confirmation_number_outlined,
+                    governorateId: 'sousse',
                     title: 'Aucune réservation en cours',
                     message:
                         'Recherchez un trajet et envoyez une demande au '
@@ -85,7 +86,7 @@ class _List extends StatelessWidget {
   Widget build(BuildContext context) {
     if (bookings.isEmpty) return empty;
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 110),
       itemCount: bookings.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (_, i) => BookingCard(booking: bookings[i]),
@@ -101,12 +102,17 @@ class BookingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final b = booking;
+    final canShowCode =
+        b.status == BookingStatus.accepted &&
+        b.departureStatus == DepartureStatus.active &&
+        !b.isPast;
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => context.push(Routes.booking(b.id)),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(14),
           child: Row(
             children: [
               SizedBox(
@@ -125,7 +131,10 @@ class BookingCard extends StatelessWidget {
                       bottom: 0,
                       child: Container(
                         decoration: BoxDecoration(
-                          border: Border.all(color: Colors.white, width: 3),
+                          border: Border.all(
+                            color: AppColors.surfaceOf(context),
+                            width: 3,
+                          ),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: GovernorateImage(
@@ -164,30 +173,68 @@ class BookingCard extends StatelessWidget {
                     Text(
                       '${Fmt.relativeDay(b.departureAt)} · '
                       '${Fmt.time(b.departureAt)} · ${Fmt.tnd(b.priceTnd)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: AppColors.text,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textOf(context),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         StatusChip.booking(b.status),
-                        if (b.departureStatus ==
-                            DepartureStatus.confirmed) ...[
-                          const SizedBox(width: 6),
+                        if (b.departureStatus == DepartureStatus.confirmed)
                           const Icon(
                             Icons.verified_rounded,
                             size: 18,
                             color: AppColors.success,
                           ),
-                        ],
+                        if (canShowCode)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => context.push(Routes.departureCode(b.id)),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryTintOf(context),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.qr_code_2_rounded,
+                                    size: 14,
+                                    color: AppColors.primary,
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Code OTP',
+                                    style: TextStyle(
+                                      color: AppColors.primary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.mutedOf(context),
+              ),
             ],
           ),
         ),

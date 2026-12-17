@@ -1,17 +1,21 @@
 import 'dart:async';
 
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 /// Erreur métier présentable à l'utilisateur, en français (F-02, NFR-03).
 class AppException implements Exception {
-  const AppException(this.message, {this.isNetwork = false});
+  const AppException(this.message, {this.isNetwork = false, this.code});
 
   final String message;
 
   /// Vrai si l'action a peut-être échoué à cause du réseau : l'interface doit
   /// alors inviter à vérifier l'état réel avant de réessayer (T-14).
   final bool isNetwork;
+
+  /// Code Firebase d'origine (`user-not-found`, `network-request-failed`…),
+  /// conservé pour permettre un message contextuel sans toucher aux règles
+  /// d'authentification.
+  final String? code;
 
   static const network = AppException(
     'Connexion impossible. Vérifiez votre réseau : l’action n’a peut-être pas '
@@ -26,9 +30,22 @@ class AppException implements Exception {
   static AppException from(Object error) {
     if (error is AppException) return error;
     if (error is TimeoutException) return network;
-    if (error is FirebaseAuthException) return _auth(error);
-    if (error is FirebaseFunctionsException) return _functions(error);
-    if (error is FirebaseException) return _firebase(error);
+    if (error is FirebaseAuthException) {
+      final mapped = _auth(error);
+      return AppException(
+        mapped.message,
+        isNetwork: mapped.isNetwork,
+        code: error.code,
+      );
+    }
+    if (error is FirebaseException) {
+      final mapped = _firebase(error);
+      return AppException(
+        mapped.message,
+        isNetwork: mapped.isNetwork,
+        code: error.code,
+      );
+    }
     return const AppException(
       'Une erreur inattendue est survenue. Réessayez dans un instant.',
     );
@@ -62,31 +79,6 @@ class AppException implements Exception {
         return AppException(
           'Authentification impossible (${e.code}). Réessayez.',
         );
-    }
-  }
-
-  static AppException _functions(FirebaseFunctionsException e) {
-    switch (e.code) {
-      case 'unavailable':
-      case 'deadline-exceeded':
-        return network;
-      case 'unauthenticated':
-        return const AppException('Votre session a expiré. Reconnectez-vous.');
-      case 'internal':
-        return const AppException(
-          'Le serveur a rencontré un problème. Réessayez plus tard.',
-        );
-      case 'not-found':
-        if ((e.message ?? '').toUpperCase() == 'NOT_FOUND') {
-          return const AppException(
-            'Service serveur introuvable : les Cloud Functions ne sont pas '
-            'déployées (voir README).',
-          );
-        }
-        return AppException(e.message ?? 'Élément introuvable.');
-      default:
-        // Les Cloud Functions de Tawsila renvoient des messages en français.
-        return AppException(e.message ?? 'Action refusée.');
     }
   }
 

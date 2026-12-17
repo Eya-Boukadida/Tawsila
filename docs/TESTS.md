@@ -3,6 +3,38 @@
 Ce document distingue **ce qui a réellement été exécuté** de ce qui reste à
 exécuter sur le poste de l'équipe (Flutter, émulateur Firestore, téléphone).
 
+## 0. Audit final — résultats réellement exécutés (10/12/2026)
+
+| Vérification | Résultat |
+|---|---|
+| `flutter analyze` | Aucun problème |
+| `flutter test` | **86/86** |
+| Tests de règles Firestore sur émulateur | **26/26** (OTP, parcours réservation de bout en bout, cohérence annonce ↔ réservation, acceptation qui consomme une place) |
+| `cd functions && npm test` | **26/26** (logique serveur isolée, **non appelée par l'application**) |
+| `flutter build apk --debug` | APK construit (normal et variante émulateurs) |
+| Lancement Android (émulateur Pixel 6, API récente) | APK debug installé et lancé ; écran « Complétez votre profil » affiché, aucune erreur fatale dans `logcat` |
+
+**Non vérifié sur appareil** : parcours complet à deux comptes (passager +
+conducteur) sur un téléphone réel, notifications système et rendu avec texte
+agrandi. Voir la section 3 (plan manuel).
+
+**Code de départ — correction d'audit.** L'application Flutter ne déploie pas
+et n'appelle pas les Cloud Functions (le forfait Spark ne permet pas de les
+déployer). Le code est désormais **généré par le passager** et stocké dans
+`bookings/{id}/private/departure`, lisible par le passager seul. Le conducteur
+le saisit ; les règles Firestore refusent la confirmation si le code ne
+correspond pas au code privé ou s'il a expiré. Le dossier `functions/` reste une
+référence de tests, mais ce n'est pas la vérification utilisée par l'app.
+
+**Cohérence des réservations — correction d'audit.** Les règles empêchent
+désormais un conducteur de modifier seul le prix, l'itinéraire, l'heure ou le
+point de rencontre d'une réservation : ces champs doivent rester identiques au
+trajet (`getAfter`), ce qui laisse fonctionner la modification d'annonce (F-09)
+qui met à jour le trajet et ses réservations dans la même transaction. Une
+acceptation doit aussi décrémenter d'exactement une place le trajet, ce qui
+empêche la surréservation par une écriture directe. Vérifié par les tests
+d'émulateur.
+
 ## 1. Tests exécutés pendant le développement (23/11/2026)
 
 ### Logique serveur — `cd functions && npm test` → **26 réussis, 0 échec**
@@ -19,7 +51,7 @@ transactions en conflit).
 | Annulation | **annulation répétée/simultanée → place libérée une seule fois** ; trajet complet → rouvert ; seul le passager annule ; annulation du trajet → demandes annulées, plus de nouvelle demande, idempotente | F-20, RG-14, RG-16, T-06, T-12 |
 | Modification | refus pour un autre utilisateur ; itinéraire verrouillé et places ≥ acceptés | F-09, T-07 |
 | Coordonnées | masquées avant acceptation, visibles après pour les 2 participants, jamais pour un tiers | F-21, T-08, T-13 |
-| Code de départ | stocké haché (jamais en clair dans la session) ; usage unique ; seul le conducteur valide ; blocage après 5 essais avec tentatives conservées ; expiration départ + 2 h ; aucun code avant acceptation | F-22, RG-10, T-09 |
+| Code de départ | **logique serveur historique, non utilisée par l'app** : stocké haché dans la session ; usage unique ; seul le conducteur valide ; blocage après 5 essais ; expiration départ + 2 h ; aucun code avant acceptation. Le flux réel actuel est décrit en section 0 (code généré par le passager, vérifié par les règles Firestore) | F-22, RG-10, T-09 |
 | Règles pures | alphabet du code, `dateKey` UTC+1, arrondi au millime | — |
 
 **Contrôle de pertinence (test de mutation)** : en supprimant volontairement la

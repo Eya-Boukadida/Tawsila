@@ -8,7 +8,6 @@ import '../../../core/utils/async_value_x.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/feedback.dart';
-import '../../../core/widgets/governorate_image.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../auth/data/auth_repository.dart';
@@ -74,7 +73,8 @@ class _BookingDetailsScreenState extends ConsumerState<BookingDetailsScreen> {
             return const EmptyView(
               icon: Icons.search_off_rounded,
               title: 'Réservation introuvable',
-              message: 'Cette réservation n’existe pas ou ne vous appartient pas.',
+              message:
+                  'Cette réservation n’existe pas ou ne vous appartient pas.',
             );
           }
           return _content(b, uid!);
@@ -86,37 +86,51 @@ class _BookingDetailsScreenState extends ConsumerState<BookingDetailsScreen> {
   Widget _content(Booking b, String uid) {
     final canReview =
         b.status == BookingStatus.accepted &&
-        b.isPast &&
-        b.cancelReason == null;
+        b.cancelReason == null &&
+        (b.isPast || b.departureStatus == DepartureStatus.confirmed);
     final reviewed = canReview
         ? (ref
-                  .watch(reviewExistsProvider(ReviewKey(b.rideId, uid, b.driverId)))
+                  .watch(
+                    reviewExistsProvider(ReviewKey(b.rideId, uid, b.driverId)),
+                  )
                   .dataOrNull ??
               false)
         : false;
+    final hasContact =
+        b.status == BookingStatus.accepted && b.cancelReason == null;
+    final codeAvailable =
+        hasContact && b.departureStatus != DepartureStatus.confirmed;
+    final codeIsPrimary = codeAvailable && !b.isPast;
+    final codeIsSecondary = codeAvailable && b.isPast;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
       children: [
-        RouteImages(
-          fromGovernorateId: b.fromGovernorate,
-          toGovernorateId: b.toGovernorate,
-          fromCity: b.fromCity,
-          toCity: b.toCity,
-        ),
+        _RouteHeader(booking: b),
         const SizedBox(height: 14),
-        _StatusBanner(booking: b),
+        _ActionPanel(
+          booking: b,
+          canReview: canReview,
+          reviewed: reviewed,
+          showCode: codeIsPrimary,
+          onCode: () => context.push(Routes.departureCode(b.id)),
+          onReview: () => context.push(
+            Routes.review(
+              rideId: b.rideId,
+              targetId: b.driverId,
+              targetName: b.driverName,
+            ),
+          ),
+        ),
+        if (hasContact) ...[
+          const SizedBox(height: 14),
+          ContactCard(bookingId: b.id, roleLabel: 'Conducteur'),
+        ],
         const SizedBox(height: 14),
         SectionCard(
           title: 'Détails',
           child: Column(
             children: [
-              InfoRow(
-                icon: Icons.calendar_today_rounded,
-                label: 'Départ',
-                value:
-                    '${Fmt.dateLong(b.departureAt)} à ${Fmt.time(b.departureAt)}',
-              ),
               InfoRow(
                 icon: Icons.place_rounded,
                 label: 'Point de rencontre',
@@ -136,139 +150,401 @@ class _BookingDetailsScreenState extends ConsumerState<BookingDetailsScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        if (b.status == BookingStatus.accepted &&
-            b.cancelReason == null) ...[
-          ContactCard(bookingId: b.id, roleLabel: 'Conducteur'),
-          const SizedBox(height: 14),
-          if (b.departureStatus == DepartureStatus.confirmed)
-            InlineMessage(
-              type: InlineMessageType.success,
-              icon: Icons.verified_rounded,
-              message: b.departureConfirmedAt == null
-                  ? 'Départ confirmé.'
-                  : 'Départ confirmé le ${Fmt.dateTime(b.departureConfirmedAt!)}.',
-            )
-          else
-            PrimaryButton(
-              label: 'Mon code de départ',
-              icon: Icons.pin_rounded,
-              onPressed: () => context.push(Routes.departureCode(b.id)),
-            ),
-          const SizedBox(height: 10),
-        ] else if (b.status == BookingStatus.pending) ...[
-          const InlineMessage(
-            type: InlineMessageType.info,
-            icon: Icons.lock_outline_rounded,
-            message:
-                'Les coordonnées du conducteur et le code de départ seront '
-                'disponibles après acceptation de votre demande.',
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (b.canCancel)
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger),
-            onPressed: _cancelling ? null : () => _cancel(b),
-            icon: _cancelling
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.close_rounded),
-            label: Text(
-              b.status == BookingStatus.pending
-                  ? 'Retirer ma demande'
-                  : 'Annuler ma réservation',
-            ),
-          ),
-        if (canReview && !reviewed) ...[
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: () => context.push(
-              Routes.review(
-                rideId: b.rideId,
-                targetId: b.driverId,
-                targetName: b.driverName,
-              ),
-            ),
-            icon: const Icon(Icons.star_outline_rounded),
-            label: const Text('Laisser un avis au conducteur'),
-          ),
-        ],
-        const SizedBox(height: 10),
-        TextButton.icon(
-          onPressed: () => context.push(Routes.ride(b.rideId)),
-          icon: const Icon(Icons.directions_car_rounded),
-          label: const Text('Voir l’annonce du trajet'),
-        ),
-        TextButton.icon(
-          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
-          onPressed: () => context.push(
+        _MoreActions(
+          showCancel: b.canCancel,
+          cancelLabel: b.status == BookingStatus.pending
+              ? 'Retirer ma demande'
+              : 'Annuler ma réservation',
+          cancelling: _cancelling,
+          onCancel: () => _cancel(b),
+          showCode: codeIsSecondary,
+          onCode: () => context.push(Routes.departureCode(b.id)),
+          onProfile: () => context.push(Routes.driverProfile(b.driverId)),
+          onRide: () => context.push(Routes.ride(b.rideId)),
+          onReport: () => context.push(
             Routes.report(
               type: ReportTargetType.user,
               id: b.driverId,
               label: b.driverName,
             ),
           ),
-          icon: const Icon(Icons.flag_outlined),
-          label: const Text('Signaler le conducteur'),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         const TrustNotice(compact: true),
       ],
     );
   }
 }
 
-class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.booking});
+/// Rappel compact du trajet et du statut de la réservation.
+class _RouteHeader extends StatelessWidget {
+  const _RouteHeader({required this.booking});
 
   final Booking booking;
 
   @override
   Widget build(BuildContext context) {
     final b = booking;
-    final (String title, String text) = switch (b.status) {
-      BookingStatus.pending => (
-        'Demande envoyée',
-        'En attente de la réponse du conducteur.',
-      ),
-      BookingStatus.accepted => (
-        'Place confirmée',
-        'Le conducteur a accepté votre demande. Bon voyage !',
-      ),
-      BookingStatus.rejected => (
-        'Demande refusée',
-        'Le conducteur n’a pas pu accepter votre demande. Cherchez un autre '
-            'trajet.',
-      ),
-      BookingStatus.cancelled => (
-        'Réservation annulée',
-        b.cancelReason == 'ride_cancelled'
-            ? 'Le conducteur a annulé ce trajet.'
-            : b.cancelledBy == 'passenger'
-            ? 'Vous avez annulé cette réservation.'
-            : 'Cette réservation a été annulée.',
-      ),
-    };
-    return SectionCard(
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
+    final t = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 2),
-                Text(text, style: Theme.of(context).textTheme.bodySmall),
+                Expanded(
+                  child: Text(
+                    '${b.fromCity} → ${b.toCity}',
+                    style: t.titleLarge,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                StatusChip.booking(b.status),
               ],
             ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.schedule_rounded,
+                  size: 16,
+                  color: AppColors.mutedOf(context),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '${Fmt.dateLong(b.departureAt)} · ${Fmt.time(b.departureAt)}',
+                    style: t.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Zone d'action principale : une seule action mise en avant selon le statut.
+class _ActionPanel extends StatelessWidget {
+  const _ActionPanel({
+    required this.booking,
+    required this.canReview,
+    required this.reviewed,
+    required this.showCode,
+    required this.onCode,
+    required this.onReview,
+  });
+
+  final Booking booking;
+  final bool canReview;
+  final bool reviewed;
+  final bool showCode;
+  final VoidCallback onCode;
+  final VoidCallback onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _styleFor(context, booking);
+    final t = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: style.tint,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(style.icon, color: style.tone, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(style.title, style: t.titleMedium),
+                      const SizedBox(height: 3),
+                      Text(style.message, style: t.bodySmall),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (showCode) ...[
+              const SizedBox(height: 14),
+              PrimaryButton(
+                label: 'Mon code de départ',
+                icon: Icons.pin_rounded,
+                onPressed: onCode,
+              ),
+            ],
+            if (canReview && !reviewed) ...[
+              const SizedBox(height: 14),
+              PrimaryButton(
+                label: 'Laisser un avis au conducteur',
+                icon: Icons.star_outline_rounded,
+                onPressed: onReview,
+              ),
+            ],
+            if (canReview && reviewed) ...[
+              const SizedBox(height: 12),
+              const InlineMessage(
+                type: InlineMessageType.success,
+                icon: Icons.star_rounded,
+                message:
+                    'Merci ! Votre avis a déjà été enregistré pour ce trajet.',
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  _PanelStyle _styleFor(BuildContext context, Booking b) {
+    switch (b.status) {
+      case BookingStatus.pending:
+        return _PanelStyle(
+          tone: AppColors.warningTextOf(context),
+          tint: AppColors.warningBgOf(context),
+          icon: Icons.hourglass_top_rounded,
+          title: 'Demande envoyée',
+          message:
+              'En attente de la réponse du conducteur. Les coordonnées et le '
+              'code de départ seront disponibles après acceptation.',
+        );
+      case BookingStatus.accepted:
+        if (b.departureStatus == DepartureStatus.confirmed) {
+          return _PanelStyle(
+            tone: AppColors.successTextOf(context),
+            tint: AppColors.successBgOf(context),
+            icon: Icons.verified_rounded,
+            title: 'Départ confirmé',
+            message: b.departureConfirmedAt == null
+                ? 'Le départ a bien été confirmé.'
+                : 'Départ confirmé le ${Fmt.dateTime(b.departureConfirmedAt!)}.',
+          );
+        }
+        if (b.isPast) {
+          return _PanelStyle(
+            tone: AppColors.neutralTextOf(context),
+            tint: AppColors.neutralBgOf(context),
+            icon: Icons.history_rounded,
+            title: 'Trajet passé',
+            message: 'Ce trajet est passé.',
+          );
+        }
+        return _PanelStyle(
+          tone: AppColors.successTextOf(context),
+          tint: AppColors.successBgOf(context),
+          icon: Icons.check_circle_rounded,
+          title: 'Place confirmée',
+          message:
+              'Le conducteur a accepté votre demande. Présentez votre code au '
+              'départ pour confirmer le trajet.',
+        );
+      case BookingStatus.rejected:
+        return _PanelStyle(
+          tone: AppColors.dangerTextOf(context),
+          tint: AppColors.dangerBgOf(context),
+          icon: Icons.cancel_rounded,
+          title: 'Demande refusée',
+          message:
+              'Le conducteur n’a pas pu accepter votre demande. Cherchez un '
+              'autre trajet.',
+        );
+      case BookingStatus.cancelled:
+        return _PanelStyle(
+          tone: AppColors.neutralTextOf(context),
+          tint: AppColors.neutralBgOf(context),
+          icon: Icons.do_not_disturb_on_rounded,
+          title: 'Réservation annulée',
+          message: b.cancelReason == 'ride_cancelled'
+              ? 'Le conducteur a annulé ce trajet.'
+              : b.cancelledBy == 'passenger'
+              ? 'Vous avez annulé cette réservation.'
+              : 'Cette réservation a été annulée.',
+        );
+    }
+  }
+}
+
+class _PanelStyle {
+  const _PanelStyle({
+    required this.tone,
+    required this.tint,
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  final Color tone;
+  final Color tint;
+  final IconData icon;
+  final String title;
+  final String message;
+}
+
+/// Actions secondaires regroupées, dont l'annulation (destructive).
+class _MoreActions extends StatelessWidget {
+  const _MoreActions({
+    required this.showCancel,
+    required this.cancelLabel,
+    required this.cancelling,
+    required this.onCancel,
+    required this.showCode,
+    required this.onCode,
+    required this.onProfile,
+    required this.onRide,
+    required this.onReport,
+  });
+
+  final bool showCancel;
+  final String cancelLabel;
+  final bool cancelling;
+  final VoidCallback onCancel;
+  final bool showCode;
+  final VoidCallback onCode;
+  final VoidCallback onProfile;
+  final VoidCallback onRide;
+  final VoidCallback onReport;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = AppColors.mutedOf(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Text(
+              'Plus d’actions',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
           ),
-          const SizedBox(width: 10),
-          StatusChip.booking(b.status),
+          _ActionTile(
+            icon: Icons.person_outline_rounded,
+            label: 'Voir le profil du conducteur',
+            onTap: onProfile,
+          ),
+          const _ActionDivider(),
+          _ActionTile(
+            icon: Icons.directions_car_rounded,
+            label: 'Voir l’annonce du trajet',
+            onTap: onRide,
+          ),
+          const _ActionDivider(),
+          _ActionTile(
+            icon: Icons.flag_outlined,
+            label: 'Signaler le conducteur',
+            onTap: onReport,
+            color: muted,
+          ),
+          if (showCode) ...[
+            const _ActionDivider(),
+            _ActionTile(
+              icon: Icons.pin_rounded,
+              label: 'Mon code de départ',
+              onTap: onCode,
+            ),
+          ],
+          if (showCancel) ...[
+            const _ActionDivider(),
+            _ActionTile(
+              icon: Icons.close_rounded,
+              label: cancelLabel,
+              onTap: onCancel,
+              color: AppColors.dangerTextOf(context),
+              loading: cancelling,
+            ),
+          ],
+          const SizedBox(height: 4),
         ],
       ),
     );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+    this.loading = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = color ?? AppColors.textOf(context);
+    final iconColor = color ?? AppColors.primaryInkOf(context);
+    return InkWell(
+      onTap: loading ? null : onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: iconColor),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: foreground,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (loading)
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: iconColor,
+                ),
+              )
+            else
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColors.mutedOf(context),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionDivider extends StatelessWidget {
+  const _ActionDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Divider(height: 1, indent: 48, endIndent: 16);
   }
 }

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/async_value_x.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/common.dart';
@@ -12,6 +14,7 @@ import '../../../core/widgets/governorate_image.dart';
 import '../../../core/widgets/location_picker.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../profile/data/vehicle_repository.dart';
 import '../data/ride_repository.dart';
 import '../domain/ride.dart';
 import '../domain/ride_draft.dart';
@@ -68,11 +71,22 @@ class _PublishRideScreenState extends ConsumerState<PublishRideScreen> {
     _time = TimeOfDay.fromDateTime(r.departureAt);
     _seats = r.seatsTotal;
     _seatsTaken = r.seatsTaken;
-    _price.text = r.priceTnd == r.priceTnd.roundToDouble()
-        ? r.priceTnd.toInt().toString()
-        : r.priceTnd.toString();
+    _price.text = r.priceTnd.toStringAsFixed(2);
     _meeting.text = r.meetingPoint;
     _description.text = r.description;
+  }
+
+  void _setPrice(double value) {
+    final clamped = value.clamp(0, 500).toDouble();
+    setState(() {
+      _price.text = clamped.toStringAsFixed(2);
+    });
+  }
+
+  void _stepPrice(double delta) {
+    final current = Validators.parsePrice(_price.text) ?? 0;
+    final stepped = ((current + delta) * 2).round() / 2;
+    _setPrice(stepped);
   }
 
   DateTime? get _departureAt => (_date == null || _time == null)
@@ -124,6 +138,10 @@ class _PublishRideScreenState extends ConsumerState<PublishRideScreen> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
+    final parsed = Validators.parsePrice(_price.text);
+    if (parsed != null && Validators.price(_price.text) == null) {
+      _price.text = parsed.toStringAsFixed(2);
+    }
     final formOk = _form.currentState!.validate();
     final errors = _draft.validate(acceptedSeats: _seatsTaken);
     setState(() => _errors = errors);
@@ -253,6 +271,7 @@ class _PublishRideScreenState extends ConsumerState<PublishRideScreen> {
   }
 
   Widget _scaffold() {
+    final vehicle = ref.watch(myVehicleProvider).dataOrNull;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.isEdit ? 'Modifier le trajet' : 'Publier un trajet'),
@@ -380,14 +399,92 @@ class _PublishRideScreenState extends ConsumerState<PublishRideScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: [
+                  TextInputFormatter.withFunction((oldValue, newValue) {
+                    if (newValue.text.isEmpty) return newValue;
+                    final valid = RegExp(
+                      r'^\d{0,3}([.,]\d{0,2})?$',
+                    ).hasMatch(newValue.text);
+                    return valid ? newValue : oldValue;
+                  }),
+                ],
+                onEditingComplete: () {
+                  final parsed = Validators.parsePrice(_price.text);
+                  if (parsed != null) _setPrice(parsed);
+                  FocusScope.of(context).unfocus();
+                },
                 validator: Validators.price,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Contribution par passager',
-                  hintText: 'ex. 15',
+                  hintText: '15.00',
                   suffixText: 'TND',
-                  helperText: 'Participation aux frais, réglée directement',
-                  prefixIcon: Icon(Icons.payments_outlined),
+                  helperText: '2 décimales fixes après la virgule (ex. 15.00 TND)',
+                  prefixIcon: const Icon(Icons.payments_outlined),
+                  suffixIcon: _routeLocked
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: '- 0,50 TND',
+                              onPressed: () => _stepPrice(-0.5),
+                              icon: const Icon(Icons.remove_circle_outline_rounded),
+                            ),
+                            IconButton(
+                              tooltip: '+ 0,50 TND',
+                              onPressed: () => _stepPrice(0.5),
+                              icon: const Icon(Icons.add_circle_outline_rounded),
+                            ),
+                          ],
+                        ),
                 ),
+              ),
+              if (!_routeLocked) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final preset in const [5.0, 10.0, 15.0, 20.0, 30.0])
+                      ChoiceChip(
+                        label: Text(Fmt.tnd(preset)),
+                        selected: Validators.parsePrice(_price.text) == preset,
+                        onSelected: (_) => _setPrice(preset),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              SectionCard(
+                title: 'Véhicule affiché sur l’annonce',
+                trailing: TextButton(
+                  onPressed: () => context.push(Routes.editVehicle),
+                  child: Text(vehicle == null ? 'Configurer' : 'Modifier'),
+                ),
+                onTap: () => context.push(Routes.editVehicle),
+                child: vehicle == null
+                    ? Text(
+                        'Ajoutez la marque et le modèle de votre voiture pour '
+                        'rassurer les passagers.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    : Row(
+                        children: [
+                          const Icon(
+                            Icons.directions_car_rounded,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              vehicle.summary,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
               const SizedBox(height: 8),
               const SectionTitle('Rendez-vous'),

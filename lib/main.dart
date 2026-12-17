@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -38,9 +37,6 @@ Future<void> main() async {
     if (_useEmulators) {
       await FirebaseAuth.instance.useAuthEmulator(_emulatorHost, 9099);
       FirebaseFirestore.instance.useFirestoreEmulator(_emulatorHost, 8080);
-      FirebaseFunctions.instanceFor(
-        region: kFunctionsRegion,
-      ).useFunctionsEmulator(_emulatorHost, 5001);
     }
   } catch (e) {
     initError = e;

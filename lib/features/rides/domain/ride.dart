@@ -24,6 +24,9 @@ class Ride {
     required this.meetingPoint,
     required this.description,
     required this.status,
+    this.driverPhoto = '',
+    this.vehicleLabel = '',
+    this.vehicleColor = '',
     this.createdAt,
   });
 
@@ -41,6 +44,9 @@ class Ride {
   final String meetingPoint;
   final String description;
   final RideStatus status;
+  final String driverPhoto;
+  final String vehicleLabel;
+  final String vehicleColor;
   final DateTime? createdAt;
 
   int get seatsTaken => seatsTotal - seatsAvailable;
@@ -87,6 +93,9 @@ class Ride {
     meetingPoint: readString(d['meetingPoint']),
     description: readString(d['description']),
     status: _status(readString(d['status'], 'open')),
+    driverPhoto: readString(d['driverPhoto']),
+    vehicleLabel: readString(d['vehicleLabel']),
+    vehicleColor: readString(d['vehicleColor']),
     createdAt: readDate(d['createdAt']),
   );
 

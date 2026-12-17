@@ -22,6 +22,7 @@ const {
   query,
   where,
   getDocs,
+  runTransaction,
   serverTimestamp,
   Timestamp,
 } = require('firebase/firestore');
@@ -62,11 +63,18 @@ beforeEach(async () => {
     await setDoc(doc(a, 'users/bob'), { firstName: 'Bob', lastName: 'B', phone: '+21655111222' });
     await setDoc(doc(a, 'rides/r1'), {
       driverId: 'driver', status: 'open', seatsTotal: 2, seatsAvailable: 2, departureAt: FUTURE,
+      fromGov: 'tunis', fromCity: 'Tunis', toGov: 'sousse', toCity: 'Sousse',
+      priceTnd: 15.0, meetingPoint: 'Bab Bhar',
     });
     await setDoc(doc(a, 'rides/past'), {
       driverId: 'driver', status: 'open', seatsTotal: 2, seatsAvailable: 1, departureAt: PAST,
     });
-    await setDoc(doc(a, 'bookings/r1_alice'), { rideId: 'r1', passengerId: 'alice', driverId: 'driver', status: 'pending' });
+    await setDoc(doc(a, 'bookings/r1_alice'), {
+      rideId: 'r1', passengerId: 'alice', driverId: 'driver', status: 'pending',
+      departureStatus: 'none', seats: 1, fromGov: 'tunis', fromCity: 'Tunis',
+      toGov: 'sousse', toCity: 'Sousse', departureAt: FUTURE,
+      priceTnd: 15.0, meetingPoint: 'Bab Bhar',
+    });
     await setDoc(doc(a, 'bookings/past_alice'), { rideId: 'past', passengerId: 'alice', driverId: 'driver', status: 'accepted' });
     await setDoc(doc(a, 'bookings/past_alice/private/departure'), { code: 'ABC234', passengerId: 'alice' });
     await setDoc(doc(a, 'trip_sessions/past_alice'), { codeHash: 'x', attempts: 0 });
@@ -113,9 +121,17 @@ describe('Réservations et code (F-21, F-22)', () => {
     await assertSucceeds(getDocs(query(collection(db('driver'), 'bookings'), where('rideId', '==', 'r1'), where('driverId', '==', 'driver'))));
     await assertFails(getDocs(query(collection(db('bob'), 'bookings'), where('rideId', '==', 'r1'))));
   });
-  it('aucune modification directe du statut', async () => {
+  it('accepter sans consommer une place, ou par le passager, est refusé', async () => {
     await assertFails(updateDoc(doc(db('driver'), 'bookings/r1_alice'), { status: 'accepted' }));
     await assertFails(updateDoc(doc(db('alice'), 'bookings/r1_alice'), { status: 'accepted' }));
+  });
+  it('le conducteur ne peut pas modifier le prix, l’itinéraire ou le passager', async () => {
+    await assertSucceeds(updateDoc(doc(db('driver'), 'bookings/r1_alice'), {
+      status: 'rejected', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(db('driver'), 'bookings/r1_alice'), { priceTnd: 1 }));
+    await assertFails(updateDoc(doc(db('driver'), 'bookings/r1_alice'), { passengerId: 'bob' }));
+    await assertFails(updateDoc(doc(db('driver'), 'bookings/r1_alice'), { fromCity: 'Sfax' }));
   });
   it('code lisible par le passager seul ; sessions inaccessibles', async () => {
     await assertSucceeds(getDoc(doc(db('alice'), 'bookings/past_alice/private/departure')));
@@ -161,5 +177,81 @@ describe('Avis (T-11)', () => {
   it('refusé sans réservation admissible', async () => {
     await assertFails(setDoc(doc(db('bob'), 'reviews/past_bob_driver'), review({ authorId: 'bob' })));
     await assertFails(setDoc(doc(db('alice'), 'reviews/r1_alice_driver'), review({ rideId: 'r1' })));
+  });
+});
+
+describe('Code de départ (F-22) — vérification serveur', () => {
+  // Réservation acceptée prête à confirmer + code privé généré par le passager.
+  const seedOtp = (expiresAt = FUTURE, code = 'ABC234') =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      const a = ctx.firestore();
+      await setDoc(doc(a, 'bookings/otp_alice'), {
+        rideId: 'r1', passengerId: 'alice', driverId: 'driver',
+        status: 'accepted', departureStatus: 'active', seats: 1,
+        fromGov: 'tunis', fromCity: 'Tunis', toGov: 'sousse', toCity: 'Sousse',
+        departureAt: FUTURE, priceTnd: 15.0, meetingPoint: 'Bab Bhar',
+      });
+      await setDoc(doc(a, 'bookings/otp_alice/private/departure'), {
+        code, expiresAt, passengerId: 'alice',
+      });
+      await setDoc(doc(a, 'trip_sessions/otp_alice'), {
+        bookingId: 'otp_alice', rideId: 'r1', driverId: 'driver',
+        passengerId: 'alice', status: 'active', attempts: 0, maxAttempts: 5,
+        expiresAt,
+      });
+    });
+
+  const confirm = (store, code, { markUsed = true } = {}) =>
+    runTransaction(store, async (tx) => {
+      if (markUsed) {
+        tx.update(doc(store, 'trip_sessions/otp_alice'), {
+          status: 'used', usedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+        });
+      }
+      tx.update(doc(store, 'bookings/otp_alice'), {
+        departureStatus: 'confirmed', departureCode: code,
+        departureConfirmedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+    });
+
+  it('le passager génère et lit son code ; le conducteur ne peut pas le lire', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'bookings/otp2_alice'), {
+        rideId: 'r1', passengerId: 'alice', driverId: 'driver', status: 'pending',
+      });
+    });
+    await assertSucceeds(setDoc(doc(db('alice'), 'bookings/otp2_alice/private/departure'), {
+      code: 'XYZ789', expiresAt: FUTURE, passengerId: 'alice',
+    }));
+    await assertSucceeds(getDoc(doc(db('alice'), 'bookings/otp2_alice/private/departure')));
+    await assertFails(getDoc(doc(db('driver'), 'bookings/otp2_alice/private/departure')));
+    await assertFails(updateDoc(doc(db('driver'), 'bookings/otp2_alice/private/departure'), {
+      code: 'HACK01',
+    }));
+  });
+
+  it('le conducteur ne peut pas confirmer sans le bon code', async () => {
+    await seedOtp();
+    await assertFails(confirm(db('driver'), 'ZZZ999'));
+    await assertFails(confirm(db('alice'), 'ABC234'));
+  });
+
+  it('le conducteur ne peut pas confirmer sans passer la session à « used »', async () => {
+    await seedOtp();
+    await assertFails(confirm(db('driver'), 'ABC234', { markUsed: false }));
+  });
+
+  it('le conducteur confirme avec le bon code et la session à « used »', async () => {
+    await seedOtp();
+    await assertSucceeds(confirm(db('driver'), 'ABC234'));
+    const booking = await getDoc(doc(db('driver'), 'bookings/otp_alice'));
+    if (booking.data().departureStatus !== 'confirmed') {
+      throw new Error('le départ aurait dû être confirmé');
+    }
+  });
+
+  it('un code expiré est refusé même s’il est correct', async () => {
+    await seedOtp(PAST);
+    await assertFails(confirm(db('driver'), 'ABC234'));
   });
 });

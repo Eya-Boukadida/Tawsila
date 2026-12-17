@@ -45,23 +45,25 @@ class _ContactCardState extends ConsumerState<ContactCard> {
   @override
   Widget build(BuildContext context) {
     final c = _contact;
+    final foreground = AppColors.successTextOf(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.successLight,
+        color: AppColors.successBgOf(context),
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: foreground.withValues(alpha: 0.28)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.phone_rounded, color: AppColors.success),
+          Icon(Icons.phone_rounded, color: foreground),
           const SizedBox(width: 10),
           Expanded(
             child: c == null
                 ? Text(
                     'Coordonnées du ${widget.roleLabel.toLowerCase()} '
                     'disponibles',
-                    style: const TextStyle(
-                      color: AppColors.success,
+                    style: TextStyle(
+                      color: foreground,
                       fontWeight: FontWeight.w600,
                     ),
                   )
@@ -74,10 +76,10 @@ class _ContactCardState extends ConsumerState<ContactCard> {
                       ),
                       SelectableText(
                         Fmt.phone(c.phone),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.success,
+                          color: foreground,
                         ),
                       ),
                     ],
@@ -90,7 +92,11 @@ class _ContactCardState extends ConsumerState<ContactCard> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           else if (c == null)
-            TextButton(onPressed: _reveal, child: const Text('Afficher'))
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: foreground),
+              onPressed: _reveal,
+              child: const Text('Afficher'),
+            )
           else
             IconButton(
               tooltip: 'Copier le numéro',
@@ -100,7 +106,7 @@ class _ContactCardState extends ConsumerState<ContactCard> {
                   AppFeedback.info(context, 'Numéro copié.');
                 }
               },
-              icon: const Icon(Icons.copy_rounded, color: AppColors.success),
+              icon: Icon(Icons.copy_rounded, color: foreground),
             ),
         ],
       ),
